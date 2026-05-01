@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LROI — Learning Return on Investment</title>
+  <meta name="description" content="A humane space for learning retrospectives">
+  <meta name="theme-color" content="#6366f1">
+  <link rel="manifest" href="/manifest.json">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/service-worker.js')
+          .then(() => console.log('Service Worker registered'))
+          .catch(err => console.warn('Service Worker registration failed:', err));
+      });
+    }
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#6366f1',
+            secondary: '#8b5cf6',
+            accent: '#06b6d4'
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    [x-cloak] { display: none !important; }
+    .gradient-bg {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+  <div x-data="lroiApp()" x-init="initApp()" class="max-w-2xl mx-auto px-4 py-8">
+    
+    <!-- Header -->
+    <header class="text-center mb-8">
+      <h1 class="text-4xl font-bold text-gray-900 mb-2">LROI</h1>
+      <p class="text-gray-600">Learning Return on Investment</p>
+    </header>
+
+    <!-- Event List (Home View) -->
+    <div x-show="currentView === 'home'" x-transition>
+      <div class="flex justify-between items-center mb-6">
+        <h2 class="text-2xl font-semibold text-gray-800">Your Events</h2>
+        <button @click="currentView = 'create'" 
+                class="bg-primary hover:bg-indigo-600 text-white px-4 py-2 rounded-lg transition">
+          + New Event
+        </button>
+      </div>
+
+      <div x-show="events.length === 0" class="text-center py-12 bg-white rounded-xl shadow-sm">
+        <p class="text-gray-500 mb-4">No events yet. Start tracking your learning journey.</p>
+        <button @click="currentView = 'create'" 
+                class="bg-primary hover:bg-indigo-600 text-white px-6 py-3 rounded-lg transition">
+          Create First Event
+        </button>
+      </div>
+
+      <div x-show="events.length > 0" class="space-y-4">
+        <template x-for="event in events" :key="event.id">
+          <div class="bg-white rounded-xl shadow-sm p-6 hover:shadow-md transition">
+            <div class="flex justify-between items-start">
+              <div>
+                <h3 class="text-xl font-semibold text-gray-900" x-text="event.title"></h3>
+                <p class="text-gray-500 text-sm mt-1" 
+                   x-text="formatDate(event.startDate) + ' - ' + formatDate(event.endDate)"></p>
+                <p class="text-sm text-gray-600 mt-2" x-text="event.reflections?.length || 0 + ' reflections'"></p>
+              </div>
+              <div class="flex gap-2">
+                <button @click="openEvent(event.id)" 
+                        class="bg-primary hover:bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm transition">
+                  Continue
+                </button>
+                <button @click="viewSummary(event.id)" 
+                        class="bg-secondary hover:bg-purple-600 text-white px-4 py-2 rounded-lg text-sm transition">
+                  Summary
+                </button>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- Create Event View -->
+    <div x-show="currentView === 'create'" x-cloak x-transition>
+      <h2 class="text-2xl font-semibold text-gray-800 mb-6">Create New Event</h2>
+      
+      <form @submit.prevent="createEvent" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Event Title</label>
+          <input type="text" x-model="newEvent.title" required
+                 class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent"
+                 placeholder="e.g., Spring Hackathon 2026">
+        </div>
+        
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
+            <input type="date" x-model="newEvent.startDate" required
+                   class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent">
+          </div>
+          
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">End Date</label>
+            <input type="date" x-model="newEvent.endDate" required
+                   class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent">
+          </div>
+        </div>
+        
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Description (optional)</label>
+          <textarea x-model="newEvent.description" rows="3"
+                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent"
+                    placeholder="What kind of event is this? Hackathon, sprint, solo project..."></textarea>
+        </div>
+        
+        <div class="flex gap-3 pt-4">
+          <button type="submit" 
+                  class="flex-1 bg-primary hover:bg-indigo-600 text-white px-6 py-3 rounded-lg transition font-medium">
+            Create Event
+          </button>
+          <button type="button" @click="currentView = 'home'"
+                  class="px-6 py-3 text-gray-600 hover:bg-gray-100 rounded-lg transition">
+            Cancel
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Event Detail View -->
+    <div x-show="currentView === 'event'" x-cloak x-transition>
+      <div class="flex justify-between items-center mb-6">
+        <div>
+          <h2 class="text-2xl font-semibold text-gray-800" x-text="activeEvent?.title"></h2>
+          <p class="text-gray-500 text-sm" 
+             x-text="activeEvent ? formatDate(activeEvent.startDate) + ' - ' + formatDate(activeEvent.endDate) : ''"></p>
+        </div>
+        <button @click="currentView = 'home'" 
+                class="text-gray-600 hover:text-gray-900 px-3 py-2">
+          ← Back
+        </button>
+      </div>
+
+      <!-- Reflection Form -->
+      <div class="bg-white rounded-xl shadow-sm p-6 mb-6">
+        <h3 class="text-lg font-semibold text-gray-800 mb-4">Add Reflection</h3>
+        <form @submit.prevent="addReflection" class="space-y-4">
+          
+          <div class="grid grid-cols-5 gap-3 text-xs">
+            <template x-for="(dimension, key) in dimensions" :key="key">
+              <div class="relative group">
+                <select x-model="newReflection[key]"
+                        class="w-full h-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent appearance-none cursor-pointer hover:bg-gray-50">
+                  <option value="" disabled selected></option>
+                  <template x-for="i in [1, 2, 3, 4, 5]" :key="i">
+                    <option :value="i" x-text="i"></option>
+                  </template>
+                </select>
+                <span x-text="dimension.label" class="absolute bottom-full left-0 mb-1 text-xs text-gray-500 whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition"></span>
+              </div>
+            </template>
+          </div>
+
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">What happened?</label>
+            <textarea x-model="newReflection.text" rows="4" required
+                      class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent"
+                      placeholder="Briefly describe what you experienced today..."></textarea>
+          </div>
+
+          <div class="flex gap-3">
+            <button type="submit" 
+                    class="flex-1 bg-primary hover:bg-indigo-600 text-white px-6 py-3 rounded-lg transition font-medium">
+              Save Reflection
+            </button>
+            <button type="button" @click="clearCurrentReflection"
+                    class="px-6 py-3 text-gray-600 hover:bg-gray-100 rounded-lg transition">
+              Clear
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Reflections List -->
+      <div class="space-y-4">
+        <div class="flex justify-between items-center">
+          <h3 class="text-lg font-semibold text-gray-800">Reflections</h3>
+          <button @click="generateSummary"
+                  class="bg-accent hover:bg-cyan-600 text-white px-4 py-2 rounded-lg text-sm transition">
+            Generate LROI Summary
+          </button>
+        </div>
+
+        <template x-if="reflections.length === 0" class="text-center py-8">
+          <div class="text-gray-500">No reflections yet. Add one above!</div>
+        </template>
+
+        <template x-for="(reflection, index) in reflections" :key="index">
+          <div class="bg-white rounded-xl shadow-sm p-5">
+            <div class="flex items-center gap-2 mb-3">
+              <template x-for="(score, dimKey) in reflection.dims">
+                <span x-show="score" 
+                      class="px-2 py-1 rounded-md text-xs font-medium"
+                      :class="{
+                        'bg-green-100 text-green-800': score >= 4,
+                        'bg-blue-100 text-blue-800': score === 3,
+                        'bg-yellow-100 text-yellow-800': score === 2,
+                        'bg-red-100 text-red-800': score === 1
+                      }"
+                      x-text="dimensions[dimKey].short + ': ' + score">
+                </span>
+              </template>
+            </div>
+            <p class="text-gray-700 whitespace-pre-wrap" x-text="reflection.text"></p>
+            <p class="text-xs text-gray-400 mt-3" x-text="formatDate(reflection.date) + ' at ' + formatTime(reflection.date)"></p>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- Summary View -->
+    <div x-show="currentView === 'summary'" x-cloak x-transition>
+      <div class="flex justify-between items-center mb-6">
+        <h2 class="text-2xl font-semibold text-gray-800">LROI Summary</h2>
+        <button @click="closeSummary" 
+                class="text-gray-600 hover:text-gray-900 px-3 py-2">
+          Close
+        </button>
+      </div>
+
+      <div x-show="summary" class="space-y-6">
+        <div class="bg-gradient-to-r from-indigo-500 to-purple-600 rounded-xl p-6 text-white">
+          <h3 class="text-lg font-semibold mb-2">Your LROI Score</h3>
+          <div class="text-5xl font-bold" x-text="calculateLOScore()"></div>
+          <p class="text-indigo-100 text-sm mt-2" x-text="getLOScoreMessage()"></p>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-sm p-6">
+          <h4 class="font-semibold text-gray-800 mb-4">Dimension Averages</h4>
+          <div class="space-y-3">
+            <template x-for="(avg, key) in dimensionAverages" :key="key">
+              <div>
+                <div class="flex justify-between text-sm mb-1">
+                  <span class="text-gray-700" x-text="dimensions[key].label"></span>
+                  <span class="font-medium" x-text="avg.toFixed(1) + '/5'"></span>
+                </div>
+                <div class="w-full bg-gray-200 rounded-full h-2">
+                  <div class="h-2 rounded-full transition-all duration-500"
+                       :class="{
+                         'bg-green-500': avg >= 4,
+                         'bg-blue-500': avg >= 3,
+                         'bg-yellow-500': avg >= 2,
+                         'bg-red-500': avg < 2
+                       }"
+                       :style="'width: ' + (avg * 20) + '%'"></div>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-sm p-6">
+          <h4 class="font-semibold text-gray-800 mb-4">Key Insights</h4>
+          <ul class="space-y-2 text-gray-700">
+            <template x-for="insight in generateInsights()" :key="$index">
+              <li class="flex items-start gap-2">
+                <span class="text-primary">•</span>
+                <span x-text="insight"></span>
+              </li>
+            </template>
+          </ul>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-3">
+          <button @click="exportJSON"
+                  class="flex-1 bg-primary hover:bg-indigo-600 text-white px-6 py-3 rounded-lg transition">
+            Export JSON
+          </button>
+          <button @click="exportHTML"
+                  class="flex-1 bg-secondary hover:bg-purple-600 text-white px-6 py-3 rounded-lg transition">
+            Export as HTML
+          </button>
+        </div>
+      </div>
+
+      <div x-show="!summary" class="text-center py-12 bg-white rounded-xl shadow-sm">
+        <p class="text-gray-500 mb-4">No summary generated yet. Click "Generate LROI Summary" to create one.</p>
+        <button @click="generateSummary"
+                class="bg-primary hover:bg-indigo-600 text-white px-6 py-3 rounded-lg transition">
+          Generate Summary
+        </button>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="text-center text-gray-400 text-sm mt-12">
+      <p>Your data stays locally on this device. Never uploaded.</p>
+    </footer>
+  </div>
+
+  <script>
+    function lroiApp() {
+      return {
+        currentView: 'home',
+        activeEventId: null,
+        events: [],
+        newEvent: { title: '', startDate: '', endDate: '', description: '' },
+        newReflection: { dims: {} },
+        dimensions: {
+          handsOn: { label: 'Hands-On', short: 'HO', desc: 'Building, breaking, debugging' },
+          following: { label: 'Following', short: 'FL', desc: 'Tutorials, specs, guidance' },
+          observing: { label: 'Observing', short: 'OB', desc: 'Watching, reading, absorbing' },
+          aiCollab: { label: 'AI Collaboration', short: 'AI', desc: 'How AI served you' },
+          reflection: { label: 'Reflection', short: 'RF', desc: 'Meta-awareness of learning' }
+        },
+        reflections: [],
+        summary: null,
+
+        async initApp() {
+          await this.loadEvents();
+        },
+
+        get activeEvent() {
+          return this.events.find(e => e.id === this.activeEventId);
+        },
+
+        get reflections() {
+          return this.activeEvent?.reflections || [];
+        },
+
+        get dimensionAverages() {
+          const refs = this.activeEvent?.reflections || [];
+          if (refs.length === 0) return {};
+          
+          const avgs = {};
+          Object.keys(this.dimensions).forEach(key => {
+            const scores = refs.map(r => r.dims[key] || 0);
+            avgs[key] = scores.reduce((a, b) => a + b, 0) / scores.length;
+          });
+          return avgs;
+        },
+
+        async loadEvents() {
+          try {
+            const stored = await idbKeyval.get('lroi_events');
+            if (stored) {
+              this.events = stored;
+            }
+          } catch (err) {
+            console.warn('Could not load events:', err);
+          }
+        },
+
+        saveEvents() {
+          idbKeyval.set('lroi_events', this.events);
+        },
+
+        async createEvent() {
+          const event = {
+            id: crypto.randomUUID(),
+            ...this.newEvent,
+            createdAt: new Date().toISOString(),
+            reflections: []
+          };
+          
+          this.events.push(event);
+          await this.saveEvents();
+          
+          this.newEvent = { title: '', startDate: '', endDate: '', description: '' };
+          this.openEvent(event.id);
+        },
+
+        openEvent(id) {
+          this.activeEventId = id;
+          this.currentView = 'event';
+          this.clearCurrentReflection();
+        },
+
+        clearCurrentReflection() {
+          this.newReflection = { dims: {} };
+        },
+
+        addReflection() {
+          const reflection = {
+            id: crypto.randomUUID(),
+            date: new Date().toISOString(),
+            dims: { ...this.newReflection.dims },
+            text: this.newReflection.text
+          };
+
+          const event = this.events.find(e => e.id === this.activeEventId);
+          event.reflections.push(reflection);
+          this.saveEvents();
+          
+          this.clearCurrentReflection();
+          this.$nextTick(() => {
+            // Scroll to bottom
+            window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+          });
+        },
+
+        calculateLOScore() {
+          const avgs = this.dimensionAverages;
+          const weights = {
+            handsOn: 1.5,
+            following: 1.0,
+            observing: 1.0,
+            aiCollab: 1.2,
+            reflection: 1.5
+          };
+          
+          const weightedTotal = Object.keys(avgs).reduce((sum, key) => {
+            return sum + (avgs[key] * weights[key]);
+          }, 0);
+          
+          const totalWeight = Object.values(weights).reduce((a, b) => a + b, 0);
+          const score = (weightedTotal / totalWeight) * 10;
+          
+          return Math.round(score * 10) / 10;
+        },
+
+        getLOScoreMessage() {
+          const score = this.calculateLOScore();
+          if (score >= 8.5) return "You're deeply engaged in balanced learning. What feels like it could be slightly refined?";
+          if (score >= 7) return "Strong reflection practice. Consider nudging toward more hands-on time.";
+          if (score >= 5) return "Good start. Pay attention to where your energy naturally wants to go.";
+          if (score >= 3) return "You're gathering raw material. Trust that reflection will reveal its own pattern.";
+          return "Every experience teaches. The act of returning is itself a victory.";
+        },
+
+        generateInsights() {
+          const avgs = this.dimensionAverages;
+          const insights = [];
+
+          const highest = Object.entries(avgs).sort((a, b) => b[1] - a[1])[0];
+          const lowest = Object.entries(avgs).sort((a, b) => a[1] - b[1])[0];
+
+          if (highest && lowest) {
+            insights.push(`Most alive in ${this.dimensions[highest[0]].label} (${highest[1].toFixed(1)})`,
+                          `Consider exploring ${this.dimensions[lowest[0]].label} more (${lowest[1].toFixed(1)})`);
+          }
+
+          const reflectionAvg = avgs.reflection || 0;
+          if (reflectionAvg >= 3.5) {
+            insights.push("Your reflection practice shows depth. You know yourself well.");
+          } else if (reflectionAvg <= 2) {
+            insights.push("Consider adding brief end-of-day reflections—they compound over time.");
+          }
+
+          const aiAvg = avgs.aiCollab || 0;
+          if (aiAvg >= 4) {
+            insights.push("AI was a significant collaborator this cycle. Notice when it amplifies vs. bypasses learning.");
+          }
+
+          if (insights.length === 0) {
+            insights.push("Gathering data. More reflections will surface patterns.");
+          }
+
+          return insights.slice(0, 4);
+        },
+
+        generateSummary() {
+          this.summary = true;
+        },
+
+        viewSummary(id) {
+          this.activeEventId = id;
+          this.summary = null;
+          this.currentView = 'summary';
+        },
+
+        closeSummary() {
+          this.summary = null;
+          this.currentView = 'event';
+        },
+
+        exportJSON() {
+          const event = this.activeEvent;
+          const json = JSON.stringify({
+            event: {
+              title: event.title,
+              description: event.description,
+              startDate: event.startDate,
+              endDate: event.endDate
+            },
+            lrosScore: this.calculateLOScore(),
+            dimensionAverages: this.dimensionAverages,
+            insights: this.generateInsights(),
+            reflections: event.reflections,
+            exportedAt: new Date().toISOString()
+          }, null, 2);
+
+          const blob = new Blob([json], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `lroi-${event.id.slice(0,8)}.json`;
+          a.click();
+          URL.revokeObjectURL(url);
+        },
+
+        exportHTML() {
+          const event = this.activeEvent;
+          const avgs = this.dimensionAverages;
+          const score = this.calculateLOScore();
+          const insights = this.generateInsights();
+
+          const html = `
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>LROI Summary - ${event.title}</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 600px; margin: 40px auto; padding: 0 20px; line-height: 1.6; }
+  .card { border: 1px solid #e5e7eb; border-radius: 12px; padding: 24px; margin: 16px 0; }
+  .score { font-size: 48px; font-weight: bold; color: #6366f1; }
+  .dim { margin: 12px 0; }
+  .bar { height: 8px; background: #e5e7eb; border-radius: 4px; overflow: hidden; }
+  .fill { height: 100%; border-radius: 4px; }
+  h1 { color: #1f2937; margin-bottom: 8px; }
+  h2 { color: #374151; border-bottom: 1px solid #e5e7eb; padding-bottom: 8px; }
+  ul { color: #4b5563; }
+</style></head>
+<body>
+  <h1>LROI Summary</h1>
+  <h2>${event.title}</h2>
+  <p>${event.description || ''}</p>
+  <p>${event.startDate} — ${event.endDate}</p>
+
+  <div class="card">
+    <h3>Learning ROI Score</h3>
+    <div class="score">${score}/10</div>
+    <p>${this.getLOScoreMessage()}</p>
+  </div>
+
+  <div class="card">
+    <h3>Dimensions</h3>
+    ${Object.entries(avgs).map(([k, v]) => `
+      <div class="dim">
+        <strong>${this.dimensions[k].label}</strong>: ${v.toFixed(1)}/5
+        <div class="bar">
+          <div class="fill" style="width: ${(v * 20)}%; background: ${v >= 4 ? '#22c55e' : v >= 3 ? '#3b82f6' : v >= 2 ? '#eab308' : '#ef4444'}"></div>
+        </div>
+      </div>
+    `).join('')}
+  </div>
+
+  <div class="card">
+    <h3>Insights</h3>
+    <ul>${insights.map(i => `<li>${i}</li>`).join('')}</ul>
+  </div>
+
+  <div class="card">
+    <h3>Reflected Moments</h3>
+    ${event.reflections.map(r => `
+      <div style="margin: 16px 0; padding: 12px; border-left: 3px solid #6366f1;">
+        <small style="color: #6b7280">${new Date(r.date).toLocaleString()}</small>
+        <p style="white-space: pre-wrap">${r.text}</p>
+      </div>
+    `).join('')}
+  </div>
+</body></html>`;
+
+          const blob = new Blob([html], { type: 'text/html' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `lroi-summary-${event.id.slice(0,8)}.html`;
+          a.click();
+          URL.revokeObjectURL(url);
+        },
+
+        formatDate(dateStr) {
+          return new Date(dateStr).toLocaleDateString(undefined, { 
+            month: 'short', day: 'numeric', year: 'numeric' 
+          });
+        },
+
+        formatTime(dateStr) {
+          return new Date(dateStr).toLocaleTimeString(undefined, { 
+            hour: '2-digit', minute: '2-digit' 
+          });
+        }
+      }
+    }
+
+    // IDB-Keyval minimal implementation
+    const idbKeyval = {
+      async set(key, value) {
+        const db = await Promise.resolve(new Promise((resolve) => {
+          const req = indexedDB.open('lroidb', 1);
+          req.onupgradeneeded = (e) => e.target.result.createObjectStore('store');
+          setTimeout(() => resolve(req), 100);
+        }));
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction('store', 'readwrite');
+          tx.objectStore('store').put(value, key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      },
+      async get(key) {
+        const db = await Promise.resolve(new Promise((resolve) => {
+          const req = indexedDB.open('lroidb', 1);
+          req.onupgradeneeded = (e) => e.target.result.createObjectStore('store');
+          setTimeout(() => resolve(req), 100);
+        }));
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction('store', 'readonly');
+          const req = tx.objectStore('store').get(key);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      }
+    };
+  </script>
+</body>
+</html>
